@@ -63,38 +63,43 @@ class Compress(object):
             self.init_app(app)
 
     def init_app(self, app):
+        """
+        An alternative way to pass your :class:`flask.Flask` application
+        object to Flask-Compress. :meth:`init_app` also takes care of some
+        default `settings`_.
+
+        :param app: the :class:`flask.Flask` application object.
+        """
         defaults = [
-            ('COMPRESS_MIMETYPES', ['text/html', 'text/css', 'text/xml',
-                                    'application/json',
-                                    'application/javascript']),
+            ('COMPRESS_MIMETYPES', [
+                'text/html',
+                'text/css',
+                'text/xml',
+                'application/json',
+                'application/javascript'
+            ]),
             ('COMPRESS_LEVEL', 6),
-            ('COMPRESS_BR_LEVEL', 4),
-            ('COMPRESS_BR_MODE', 0),
-            ('COMPRESS_BR_WINDOW', 22),
-            ('COMPRESS_BR_BLOCK', 0),
-            ('COMPRESS_DEFLATE_LEVEL', -1),
             ('COMPRESS_MIN_SIZE', 500),
             ('COMPRESS_CACHE_KEY', None),
             ('COMPRESS_CACHE_BACKEND', None),
             ('COMPRESS_REGISTER', True),
             ('COMPRESS_ALGORITHM', ['br', 'gzip', 'deflate']),
+            ('COMPRESS_DEFLATE_LEVEL', -1),
+            ('COMPRESS_BR_LEVEL', 4),
+            ('COMPRESS_BR_MODE', 0),
+            ('COMPRESS_BR_WINDOW', 22),
+            ('COMPRESS_BR_BLOCK', 0),
         ]
 
         for k, v in defaults:
             app.config.setdefault(k, v)
 
         backend = app.config['COMPRESS_CACHE_BACKEND']
-        self.cache = backend() if backend else None
-        self.cache_key = app.config['COMPRESS_CACHE_KEY']
+        self.cache = backend() if backend else DictCache()
 
-        algo = app.config['COMPRESS_ALGORITHM']
-        if isinstance(algo, str):
-            self.enabled_algorithms = [i.strip() for i in algo.split(',')]
-        else:
-            self.enabled_algorithms = algo
+        self.enabled_algorithms = app.config['COMPRESS_ALGORITHM']
 
-        if (app.config['COMPRESS_REGISTER'] and
-                app.config['COMPRESS_MIMETYPES']):
+        if app.config['COMPRESS_REGISTER'] and hasattr(app, 'after_request'):
             app.after_request(self.after_request)
 
     def _choose_compress_algorithm(self, accept_encoding_header):
