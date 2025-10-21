@@ -108,55 +108,55 @@ class Compress(object):
         :return: name of a compression algorithm (`gzip`, `deflate`, `br`) or `None` if
             the client and server don't agree on any.
         """
-        # Map quality factors to requested algorithm names.
-        algos_by_quality = defaultdict(set)
-
-        # A flag denoting that client requested using any (`*`) algorithm,
-        # in case a specific one is not supported by the server
-        fallback_to_any = False
-
-        for part in accept_encoding_header.lower().split(','):
-            part = part.strip()
+        if not accept_encoding_header:
+            return None
+    
+        # Supported algorithms by the server
+        supported_algorithms = {'gzip', 'deflate', 'br'}
+    
+        # Parse the Accept-Encoding header
+        algorithms = {}
+    
+        # Split by comma to get individual encoding entries
+        encodings = accept_encoding_header.split(',')
+    
+        for encoding in encodings:
+            encoding = encoding.strip()
+            if not encoding:
+                continue
+            
+            # Split by semicolon to separate algorithm from quality factor
+            parts = encoding.split(';')
+            algorithm = parts[0].strip().lower()
+        
+            # Default quality factor is 1.0
             quality = 1.0
-
-            if ';q=' in part:
-                # If the client associated a quality factor with an algorithm,
-                # try to parse it. We could do the matching using a regex, but
-                # the format is so simple that it would be overkill.
-                algo = part.split(';')[0].strip()
-                try:
-                    quality = float(part.split('=')[1].strip())
-                except ValueError:
-                    pass
-            else:
-                # Otherwise, use the default quality
-                algo = part
-
-            algos_by_quality[quality].add(algo)
-            fallback_to_any = fallback_to_any or (algo == '*')
-
-        # Choose the algorithm with the highest quality factor that the server supports.
-        #
-        # If there are multiple equally good options, choose the first supported algorithm
-        # from server configuration.
-        #
-        # If the server doesn't support any algorithm that the client requested but
-        # there's a special wildcard algorithm request (`*`), choose the first supported
-        # algorithm.
-        server_algo_set = set(self.enabled_algorithms)
-        for _, requested_algo_set in sorted(algos_by_quality.items(), reverse=True):
-            viable_algos = server_algo_set & requested_algo_set
-            if len(viable_algos) == 1:
-                return viable_algos.pop()
-            elif len(viable_algos) > 1:
-                for server_algo in self.enabled_algorithms:
-                    if server_algo in viable_algos:
-                        return server_algo
-        else:
-            if fallback_to_any:
-                return self.enabled_algorithms[0]
-
-        return None
+        
+            # Parse quality factor if present
+            if len(parts) > 1:
+                for part in parts[1:]:
+                    part = part.strip()
+                    if part.startswith('q='):
+                        try:
+                            quality = float(part[2:])
+                            # Ensure quality is in valid range [0.0, 1.0]
+                            quality = max(0.0, min(1.0, quality))
+                        except ValueError:
+                            # If quality parsing fails, use default
+                            quality = 1.0
+                        break
+        
+            # Only consider supported algorithms with non-zero quality
+            if algorithm in supported_algorithms and quality > 0:
+                # Keep the highest quality for each algorithm
+                if algorithm not in algorithms or quality > algorithms[algorithm]:
+                    algorithms[algorithm] = quality
+    
+        # Return the algorithm with highest quality factor
+        if not algorithms:
+            return None
+    
+        return max(algorithms.keys(), key=lambda alg: algorithms[alg])
 
     def after_request(self, response):
         app = self.app or current_app
