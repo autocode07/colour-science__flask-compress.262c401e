@@ -27,16 +27,9 @@ if sys.version_info[:2] == (2, 6):
             self.close()
 
 
-class DictCache(object):
-
-    def __init__(self):
-        self.data = {}
-
-    def get(self, key):
-        return self.data.get(key)
-
-    def set(self, key, value):
-        self.data[key] = value
+def get(self, key):
+    """TODO: Implement this function"""
+    return self.data.get(key)
 
 
 class Compress(object):
