@@ -159,42 +159,73 @@ class Compress(object):
         return None
 
     def after_request(self, response):
+        """
+        Compress response data if applicable and set appropriate headers.
+        """
         app = self.app or current_app
-
-        accept_encoding = request.headers.get('Accept-Encoding', '')
-        chosen_algorithm = self._choose_compress_algorithm(accept_encoding)
-
-        if (chosen_algorithm is None or
-            response.mimetype not in app.config["COMPRESS_MIMETYPES"] or
-            response.status_code < 200 or
-            response.status_code >= 300 or
-            "Content-Encoding" in response.headers or
-            (response.content_length is not None and
-             response.content_length < app.config["COMPRESS_MIN_SIZE"])):
+    
+        # Don't compress if compression is disabled
+        if not app.config.get('COMPRESS_REGISTER', True):
             return response
-
-        response.direct_passthrough = False
-
-        if self.cache is not None:
-            key = self.cache_key(request)
-            compressed_content = self.cache.get(key)
-            if compressed_content is None:
-                compressed_content = self.compress(app, response, chosen_algorithm)
-            self.cache.set(key, compressed_content)
-        else:
-            compressed_content = self.compress(app, response, chosen_algorithm)
-
-        response.set_data(compressed_content)
-
-        response.headers['Content-Encoding'] = chosen_algorithm
-        response.headers['Content-Length'] = response.content_length
-
+    
+        # Don't compress if response is already compressed
+        if response.headers.get('Content-Encoding'):
+            return response
+    
+        # Don't compress empty responses
+        if not response.get_data():
+            return response
+    
+        # Don't compress if response is too small
+        min_size = app.config.get('COMPRESS_MIN_SIZE', 500)
+        if len(response.get_data()) < min_size:
+            return response
+    
+        # Check if content type should be compressed
+        mimetype = response.mimetype
+        if mimetype:
+            # Get list of mimetypes that should be compressed
+            compress_mimetypes = app.config.get('COMPRESS_MIMETYPES', [
+                'text/html', 'text/css', 'text/xml', 'text/plain',
+                'application/json', 'application/javascript'
+            ])
+        
+            # Check if this mimetype should be compressed
+            should_compress = False
+            for compress_mimetype in compress_mimetypes:
+                if mimetype.startswith(compress_mimetype):
+                    should_compress = True
+                    break
+        
+            if not should_compress:
+                return response
+    
+        # Get Accept-Encoding header
+        accept_encoding = request.headers.get('Accept-Encoding', '')
+        if not accept_encoding:
+            return response
+    
+        # Choose compression algorithm
+        algorithm = self._choose_compress_algorithm(accept_encoding)
+        if not algorithm:
+            return response
+    
+        # Compress the response
+        compressed_data = self.compress(app, response, algorithm)
+    
+        # Update response with compressed data
+        response.set_data(compressed_data)
+        response.headers['Content-Encoding'] = algorithm
+        response.headers['Content-Length'] = len(compressed_data)
+    
+        # Add Vary header
         vary = response.headers.get('Vary')
-        if not vary:
+        if vary:
+            if 'Accept-Encoding' not in vary:
+                response.headers['Vary'] = '{}, Accept-Encoding'.format(vary)
+        else:
             response.headers['Vary'] = 'Accept-Encoding'
-        elif 'accept-encoding' not in vary.lower():
-            response.headers['Vary'] = '{}, Accept-Encoding'.format(vary)
-
+    
         return response
 
     def compressed(self):
