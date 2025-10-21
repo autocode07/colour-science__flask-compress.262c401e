@@ -58,7 +58,6 @@ class Compress(object):
 
         :param app: the :class:`flask.Flask` application object.
         """
-        self.app = app
         if app is not None:
             self.init_app(app)
 
